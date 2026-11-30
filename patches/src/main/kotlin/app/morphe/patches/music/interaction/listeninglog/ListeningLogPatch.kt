@@ -55,7 +55,9 @@ val listeningLogPatch = patch(
 
         // Same anchor the Scrobbling patch uses for like, dislike and remove-like clicks.
         val endPointServiceNameField = EndpointServiceNameFingerprint
+            .instructionMatches.last().fieldReference
         val videoIdField = RequestParameterCheckFingerprint
+            .instructionMatches.last().fieldReference
         LikeEndpointParserFingerprint.let {
             it.method.apply {
                 val matchIndex = it.instructionMatches[1].index

@@ -10,12 +10,12 @@ group = "app.morphe"
 patches {
     about {
         // Pull request builds pass -PpatchesName to tell test builds apart from releases.
-        name = providers.gradleProperty("patchesName").getOrElse("Morphe Patches")
-        description = "Patches for Morphe"
-        source = "git@github.com:MorpheApp/morphe-patches.git"
-        author = "MorpheApp"
+        name = providers.gradleProperty("patchesName").getOrElse("ghostnote patches")
+        description = "Unofficial fork of the Morphe patches that adds a local listening log for YouTube Music"
+        source = "git@github.com:nullrender/morphe-patches.git"
+        author = "nullrender (fork of MorpheApp/morphe-patches)"
         contact = "na"
-        website = "https://morphe.software"
+        website = "https://github.com/nullrender/morphe-patches"
         license = "GNU General Public License v3.0, with additional GPL section 7 requirements"
     }
 }

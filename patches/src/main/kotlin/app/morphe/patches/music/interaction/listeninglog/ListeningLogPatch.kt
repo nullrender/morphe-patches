@@ -16,6 +16,8 @@ import app.morphe.patches.music.misc.mediasession.addSetMetadataHook
 import app.morphe.patches.music.misc.mediasession.addSetPlaybackStateHook
 import app.morphe.patches.music.misc.mediasession.mediaSessionHookPatch
 import app.morphe.patches.music.shared.Constants.COMPATIBILITY_YOUTUBE_MUSIC
+import app.morphe.patches.music.video.information.musicVideoIdHook
+import app.morphe.patches.music.video.information.musicVideoInformationPatch
 import app.morphe.patches.music.video.playerresponse.Hook
 import app.morphe.patches.music.video.playerresponse.addPlayerResponseMethodHook
 import app.morphe.patches.music.video.playerresponse.musicPlayerResponseMethodHookPatch
@@ -37,7 +39,8 @@ val listeningLogPatch = patch(
     dependsOn(
         sharedExtensionPatch,
         mediaSessionHookPatch,
-        musicPlayerResponseMethodHookPatch
+        musicPlayerResponseMethodHookPatch,
+        musicVideoInformationPatch
     )
 
     compatibleWith(COMPATIBILITY_YOUTUBE_MUSIC)
@@ -45,6 +48,10 @@ val listeningLogPatch = patch(
     execute {
         addSetMetadataHook("$EXTENSION_CLASS->onSetMetadata(Landroid/media/MediaMetadata;)V")
         addSetPlaybackStateHook("$EXTENSION_CLASS->onSetPlaybackState(Landroid/media/session/PlaybackState;)V")
+
+        // The player response arrives about a minute early when the next track is preloaded,
+        // so the track that actually starts playing is logged separately.
+        musicVideoIdHook("$EXTENSION_CLASS->onVideoStarted(Ljava/lang/String;)V")
 
         // The playlist id tells where the track came from (radio, album, own playlist, ...).
         addPlayerResponseMethodHook(

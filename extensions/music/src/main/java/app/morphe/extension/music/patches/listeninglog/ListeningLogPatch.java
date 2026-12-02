@@ -35,7 +35,9 @@ import app.morphe.extension.shared.Utils;
  */
 @SuppressWarnings("unused")
 public final class ListeningLogPatch {
-    private static final int SCHEMA_VERSION = 1;
+    // 2: adds the "start" event, because "request" fires when the next track is preloaded,
+    //    and the "actions" and "error" fields to "state".
+    private static final int SCHEMA_VERSION = 2;
     private static final String FOLDER = "listening-log";
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor();
 
@@ -43,7 +45,9 @@ public final class ListeningLogPatch {
     private static int lastState = Integer.MIN_VALUE;
     private static long lastPosition = Long.MIN_VALUE;
     private static float lastSpeed = Float.NaN;
+    private static String lastActions;
     private static String lastPlaylistKey;
+    private static String lastStartedVideoId;
 
     private ListeningLogPatch() {
     }
@@ -80,10 +84,14 @@ public final class ListeningLogPatch {
             int playbackState = state.getState();
             long position = state.getPosition();
             float speed = state.getPlaybackSpeed();
-            if (playbackState == lastState && position == lastPosition && speed == lastSpeed) return;
+            // The custom action names carry the shuffle and repeat modes ("Shuffle off", "Repeat one", ...).
+            String actions = customActionNames(state);
+            boolean actionsChanged = !actions.equals(lastActions);
+            if (playbackState == lastState && position == lastPosition && speed == lastSpeed && !actionsChanged) return;
             lastState = playbackState;
             lastPosition = position;
             lastSpeed = speed;
+            lastActions = actions;
 
             JSONObject event = newEvent("state");
             event.put("state", playbackState);
@@ -91,6 +99,9 @@ public final class ListeningLogPatch {
             event.put("positionUpdatedElapsedMs", state.getLastPositionUpdateTime());
             event.put("speed", (double) speed);
             event.put("activeQueueItemId", state.getActiveQueueItemId());
+            if (actionsChanged) event.put("actions", actions);
+            CharSequence error = state.getErrorMessage();
+            if (error != null) event.put("error", error.toString());
             write(event);
         } catch (Exception ex) {
             Logger.printException(() -> "onSetPlaybackState failure", ex);
@@ -110,6 +121,29 @@ public final class ListeningLogPatch {
             write(event);
         } catch (Exception ex) {
             Logger.printException(() -> "onPlaylistChanged failure", ex);
+        }
+    }
+
+    private static String customActionNames(PlaybackState state) {
+        StringBuilder names = new StringBuilder();
+        for (PlaybackState.CustomAction action : state.getCustomActions()) {
+            if (names.length() > 0) names.append('|');
+            names.append(action.getName());
+        }
+        return names.toString();
+    }
+
+    public static void onVideoStarted(String videoId) {
+        try {
+            // The hook can fire more than once for the same track; keep only the change.
+            if (videoId == null || videoId.equals(lastStartedVideoId)) return;
+            lastStartedVideoId = videoId;
+
+            JSONObject event = newEvent("start");
+            event.put("videoId", videoId);
+            write(event);
+        } catch (Exception ex) {
+            Logger.printException(() -> "onVideoStarted failure", ex);
         }
     }
 

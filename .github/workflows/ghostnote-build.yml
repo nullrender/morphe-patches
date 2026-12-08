@@ -1,6 +1,8 @@
 name: ghostnote build
 
-# Fork-only workflow: compiles the patches bundle from the ghostnote branch.
+# Fork-only workflow: compiles the patches bundle from the ghostnote branch, publishes it as a
+# GitHub release and points patches-bundle.json at it, so Morphe Manager can follow this source
+# through https://raw.githubusercontent.com/nullrender/morphe-patches/ghostnote/patches-bundle.json
 # Upstream workflows stay disabled in this fork because they need Morphe's own secrets.
 
 on:
@@ -14,7 +16,8 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      # write: creates the release and commits patches-bundle.json back to the branch.
+      contents: write
       packages: read
     steps:
       - name: Checkout
@@ -40,3 +43,29 @@ jobs:
         with:
           archive: false
           path: patches/build/libs
+
+      # Morphe Manager offers an update whenever "version" differs from the installed one, so
+      # every build gets its own version: Morphe's version plus the run number.
+      # No public_key: the bundle is not signed, and the Manager then skips the signature check.
+      - name: Publish release and bundle metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(sed -n 's/^version *= *//p' gradle.properties)
+          version="${base}-gn.${GITHUB_RUN_NUMBER}"
+          file="ghostnote-patches-${version}.mpp"
+          cp patches/build/libs/patches-*.mpp "$file"
+          gh release create "v${version}" "$file" --target "$GITHUB_SHA" \
+            --title "ghostnote patches ${version}" \
+            --notes "Built from ${GITHUB_SHA::9}, on top of Morphe patches ${base}."
+          jq -n --arg version "$version" \
+            --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${version}/${file}" \
+            --arg created "$(date -u +%Y-%m-%dT%H:%M:%S)" \
+            --arg notes "ghostnote patches ${version}, on top of Morphe patches ${base}." \
+            '{created_at: $created, description: $notes, download_url: $url, signature_download_url: "", version: $version}' \
+            > patches-bundle.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add patches-bundle.json
+          git commit -m "Publish ghostnote patches ${version} [skip ci]"
+          git push origin HEAD:ghostnote

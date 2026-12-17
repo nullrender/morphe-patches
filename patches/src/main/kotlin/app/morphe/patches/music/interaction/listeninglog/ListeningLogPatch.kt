@@ -10,20 +10,20 @@ package app.morphe.patches.music.interaction.listeninglog
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.patch
-import app.morphe.patcher.util.getFreeRegisterProvider
 import app.morphe.patches.music.misc.extension.sharedExtensionPatch
-import app.morphe.patches.music.misc.mediasession.addSetMetadataHook
-import app.morphe.patches.music.misc.mediasession.addSetPlaybackStateHook
-import app.morphe.patches.music.misc.mediasession.mediaSessionHookPatch
 import app.morphe.patches.music.shared.Constants.COMPATIBILITY_YOUTUBE_MUSIC
 import app.morphe.patches.music.video.information.musicVideoIdHook
 import app.morphe.patches.music.video.information.musicVideoInformationPatch
+import app.morphe.patches.music.video.information.musicVideoTimeHook
 import app.morphe.patches.music.video.playerresponse.Hook
 import app.morphe.patches.music.video.playerresponse.addPlayerResponseMethodHook
 import app.morphe.patches.music.video.playerresponse.musicPlayerResponseMethodHookPatch
 import app.morphe.patches.shared.layout.returnyoutubedislike.EndpointServiceNameFingerprint
 import app.morphe.patches.shared.layout.returnyoutubedislike.LikeEndpointParserFingerprint
 import app.morphe.patches.shared.layout.returnyoutubedislike.RequestParameterCheckFingerprint
+import app.morphe.patches.shared.misc.mediasession.addSetMetadataHook
+import app.morphe.patches.shared.misc.mediasession.addSetPlaybackStateHook
+import app.morphe.patches.shared.misc.mediasession.mediaSessionHookPatch
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 
 private const val EXTENSION_CLASS =
@@ -32,8 +32,9 @@ private const val EXTENSION_CLASS =
 @Suppress("unused")
 val listeningLogPatch = patch(
     name = "Listening log",
-    description = "Writes each track change, playback state change, playlist context and like " +
-        "to a local JSON Lines file in Android/media. Nothing is sent over the network.",
+    description = "Writes each track start and end, time played, playback state change, playlist " +
+        "context, audio output and like to a local JSON Lines file in Android/media. " +
+        "Nothing is sent over the network.",
     default = false
 ) {
     dependsOn(
@@ -53,6 +54,9 @@ val listeningLogPatch = patch(
         // so the track that actually starts playing is logged separately.
         musicVideoIdHook("$EXTENSION_CLASS->onVideoStarted(Ljava/lang/String;)V")
 
+        // About once a second: time really played, and a replay of the same track.
+        musicVideoTimeHook(EXTENSION_CLASS, "onVideoTime")
+
         // The playlist id tells where the track came from (radio, album, own playlist, ...).
         addPlayerResponseMethodHook(
             Hook.VideoIdAndPlaylistId(
@@ -65,25 +69,19 @@ val listeningLogPatch = patch(
             .instructionMatches.last().fieldReference
         val videoIdField = RequestParameterCheckFingerprint
             .instructionMatches.last().fieldReference
+        // t0 and t1 are the patcher's temporary registers, as in the Scrobbling patch.
         LikeEndpointParserFingerprint.let {
             it.method.apply {
                 val matchIndex = it.instructionMatches[1].index
-                val insertIndex = matchIndex + 1
                 val likeEndpointTargetClassRegister =
                     getInstruction<TwoRegisterInstruction>(matchIndex).registerA
-                val registerProvider = getFreeRegisterProvider(
-                    insertIndex, 2,
-                    likeEndpointTargetClassRegister
-                )
-                val endPointServiceNameRegister = registerProvider.getFreeRegister()
-                val videoIdRegister = registerProvider.getFreeRegister()
 
                 addInstructions(
-                    insertIndex,
+                    matchIndex + 1,
                     """
-                        iget-object v$endPointServiceNameRegister, p0, $endPointServiceNameField
-                        iget-object v$videoIdRegister, v$likeEndpointTargetClassRegister, $videoIdField
-                        invoke-static { v$endPointServiceNameRegister, v$videoIdRegister }, $EXTENSION_CLASS->onLikeClicked(Ljava/lang/String;Ljava/lang/String;)V
+                        iget-object t0, p0, $endPointServiceNameField
+                        iget-object t1, v$likeEndpointTargetClassRegister, $videoIdField
+                        invoke-static { t0, t1 }, $EXTENSION_CLASS->onLikeClicked(Ljava/lang/String;Ljava/lang/String;)V
                     """
                 )
             }
